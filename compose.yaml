@@ -1,0 +1,55 @@
+# Self-hosting auditkeep with Docker Compose.
+#
+# 1. Make the two secrets:
+#      docker build -t auditkeep . && docker run --rm auditkeep keygen
+#    Put the AUDITKEEP_SIGNING_KEY value in data/secrets/signing-key, AUDITKEEP_SECRETS_KEY in
+#    data/secrets/secrets-key and AUDITKEEP_VIEWER_SECRET in data/secrets/viewer-secret (data/ is
+#    in .gitignore and .dockerignore). Keep a copy of them apart from your backups. Publish the
+#    printed public key for your customers.
+# 2. Set AUDITKEEP_BASE_URL and AUDITKEEP_FRAME_ANCESTORS below.
+# 3. docker compose up -d, then add the first admin (it prints a password and a TOTP secret once):
+#      docker compose exec auditkeep node dist/bin.js create-admin --email you@example.com --yes
+# 4. Back up with: docker compose exec auditkeep node dist/bin.js backup /data/backup-YYYY-MM-DD.db
+#    (a new file name each time; it never overwrites), then copy it off the machine.
+#
+# Put a reverse proxy that serves HTTPS in front of port 8080.
+services:
+  auditkeep:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      AUDITKEEP_BASE_URL: https://audit.example.com
+      # The origins of your app that may show the viewer in an iframe.
+      AUDITKEEP_FRAME_ANCESTORS: https://app.example.com
+      AUDITKEEP_SIGNING_KEY_FILE: /run/secrets/signing-key
+      AUDITKEEP_SECRETS_KEY_FILE: /run/secrets/secrets-key
+      AUDITKEEP_VIEWER_SECRET_FILE: /run/secrets/viewer-secret
+      # The reverse proxy sets X-Forwarded-For; without this every visitor shares its address
+      # and its rate limits.
+      AUDITKEEP_TRUST_PROXY: "1"
+    secrets:
+      - signing-key
+      - secrets-key
+      - viewer-secret
+    volumes:
+      - auditkeep-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  signing-key:
+    file: ./data/secrets/signing-key
+  secrets-key:
+    file: ./data/secrets/secrets-key
+  viewer-secret:
+    file: ./data/secrets/viewer-secret
+
+volumes:
+  auditkeep-data:

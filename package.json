@@ -1,0 +1,40 @@
+{
+    "name": "auditkeep",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Give your enterprise customers the audit log they ask for: searchable, exportable and streamed to their SIEM, from your own server",
+    "license": "AGPL-3.0-only",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/isumitjha/auditkeep"
+    },
+    "type": "module",
+    "engines": {
+        "node": ">=24.15"
+    },
+    "bin": {
+        "auditkeep": "dist/bin.js"
+    },
+    "files": [
+        "dist/**/*.js",
+        "openapi.json",
+        "CHANGELOG.md",
+        "LICENSE"
+    ],
+    "scripts": {
+        "lint": "biome check",
+        "format": "biome check --write",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "dev": "tsc -p tsconfig.build.json --watch",
+        "build": "tsc -p tsconfig.build.json",
+        "openapi": "node src/bin.ts openapi > openapi.json && biome format --write openapi.json",
+        "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.6.10",
+        "@types/node": "^26.6.11",
+        "typescript": "~7.0.2",
+        "vitest": "^5.1.2"
+    }
+}
