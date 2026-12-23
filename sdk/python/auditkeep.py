@@ -5,6 +5,7 @@ Copy this file into your app; it is not published to a registry.
     audit = AuditKeep("https://audit.example.com", key=os.environ["AUDITKEEP_KEY"])
     audit.record("acme", {"action": "user.signed_in", "actor": {"id": user.id, "name": user.name}})
     link = viewer_url("https://audit.example.com", mint_viewer_token(secret, "acme"))
+    payload = verify_webhook(secret, request.headers["auditkeep-signature"], request.body)
 """
 
 import base64
@@ -18,7 +19,14 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-__all__ = ["AuditKeep", "AuditKeepError", "mint_viewer_token", "safe_segment", "viewer_url"]
+__all__ = [
+    "AuditKeep",
+    "AuditKeepError",
+    "mint_viewer_token",
+    "safe_segment",
+    "verify_webhook",
+    "viewer_url",
+]
 
 
 class AuditKeepError(Exception):
@@ -123,3 +131,28 @@ def mint_viewer_token(secret, tenant, ttl_seconds=900, export=False, subject=Non
 def viewer_url(base_url, token):
     """The address to put in an iframe's src."""
     return f"{base_url.rstrip('/')}/viewer?token={urllib.parse.quote(token, safe='')}"
+
+
+def verify_webhook(secret, header, raw_body, tolerance_seconds=300, now=None):
+    """Checks a webhook delivery from auditkeep and returns its payload.
+
+    Pass the raw request body exactly as received (bytes or str, before any JSON parsing) and
+    the auditkeep-signature header. Raises AuditKeepError unless the signature matches and was
+    made within tolerance_seconds of now, so a recorded delivery can't be replayed later.
+    """
+    body = raw_body if isinstance(raw_body, bytes) else str(raw_body).encode()
+    parts = {}
+    for item in (header or "").split(","):
+        key, _, value = item.strip().partition("=")
+        parts.setdefault(key, []).append(value)
+    try:
+        sent_at = int(parts.get("t", [""])[0])
+    except ValueError:
+        raise AuditKeepError(401, "no valid auditkeep-signature header") from None
+    if abs(int(now if now is not None else time.time()) - sent_at) > tolerance_seconds:
+        raise AuditKeepError(401, "the webhook signature is too old")
+    expected = hmac.new(secret.encode(), str(sent_at).encode() + b"." + body, hashlib.sha256).hexdigest()
+    candidates = [given for given in parts.get("v1", []) if re.fullmatch(r"[0-9a-f]{64}", given)]
+    if not any(hmac.compare_digest(expected, given) for given in candidates):
+        raise AuditKeepError(401, "the webhook signature does not match")
+    return json.loads(body)

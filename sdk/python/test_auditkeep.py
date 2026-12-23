@@ -1,11 +1,20 @@
 import base64
+import hashlib
+import hmac
 import io
 import json
 import unittest
 import urllib.error
 from datetime import datetime, timezone
 
-from auditkeep import AuditKeep, AuditKeepError, mint_viewer_token, safe_segment, viewer_url
+from auditkeep import (
+    AuditKeep,
+    AuditKeepError,
+    mint_viewer_token,
+    safe_segment,
+    verify_webhook,
+    viewer_url,
+)
 
 
 class FakeOpener:
@@ -58,6 +67,32 @@ class ClientTest(unittest.TestCase):
             audit.search("acme")
         self.assertEqual(caught.exception.status, 404)
         self.assertEqual(str(caught.exception), "no such tenant")
+
+
+class WebhookTest(unittest.TestCase):
+    SECRET = "whsec_test_0123456789abcdefghijklmnopqrstuvwxyz"
+    BODY = b'{"tenant":"acme","events":[{"seq":1}]}'
+
+    def header(self, body=BODY, t=1_000, secret=SECRET):
+        mac = hmac.new(secret.encode(), str(t).encode() + b"." + body, hashlib.sha256).hexdigest()
+        return f"t={t},v1={mac}"
+
+    def test_accepts_a_signed_recent_delivery(self):
+        self.assertEqual(verify_webhook(self.SECRET, self.header(), self.BODY, now=1_100)["tenant"], "acme")
+        self.assertEqual(verify_webhook(self.SECRET, self.header(), self.BODY.decode(), now=1_100)["tenant"], "acme")
+
+    def test_refuses_tampered_stale_foreign_and_malformed_deliveries(self):
+        cases = [
+            (self.header(), self.BODY.replace(b"acme", b"evil"), 1_000),
+            (self.header(), self.BODY, 1_301),
+            (self.header(secret="another-secret-that-is-long-enough-000"), self.BODY, 1_000),
+            ("", self.BODY, 1_000),
+            ("t=abc,v1=00", self.BODY, 1_000),
+            ("t=1000,v1=\u00e9" * 2, self.BODY, 1_000),
+        ]
+        for header, body, now in cases:
+            with self.subTest(header=header[:20], now=now), self.assertRaises(AuditKeepError):
+                verify_webhook(self.SECRET, header, body, now=now)
 
 
 class ViewerTokenTest(unittest.TestCase):

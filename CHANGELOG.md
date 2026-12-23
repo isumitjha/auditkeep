@@ -4,6 +4,10 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- `verifyWebhook` in the TypeScript SDK and `verify_webhook` in the Python SDK check a webhook delivery's `auditkeep-signature` header against the raw body in constant time, refuse signatures older than five minutes, and return the payload.
+
 ## [0.1.0]
 
 ### Added

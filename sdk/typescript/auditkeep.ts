@@ -4,8 +4,9 @@
 //   const audit = new AuditKeep({ url: "https://audit.example.com", key: process.env.AUDITKEEP_KEY });
 //   await audit.record("acme", { action: "user.signed_in", actor: { id: user.id, name: user.name } });
 //   const link = viewerUrl("https://audit.example.com", mintViewerToken(secret, { tenant: "acme" }));
+//   const { tenant, events } = verifyWebhook(secret, req.headers["auditkeep-signature"], rawBody);
 
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface Party {
     id: string;
@@ -162,3 +163,35 @@ export function mintViewerToken(
 /** The address to put in an iframe's src. */
 export const viewerUrl = (baseUrl: string, token: string) =>
     `${baseUrl.replace(/\/+$/, "")}/viewer?token=${encodeURIComponent(token)}`;
+
+/**
+ * Checks a webhook delivery from auditkeep and returns its payload. Pass the raw request body,
+ * exactly as received (before any JSON parsing), and the `auditkeep-signature` header. Throws
+ * unless the signature matches in constant time and was made within `toleranceSeconds` (300 by
+ * default) of now, so a recorded delivery can't be replayed later.
+ */
+export function verifyWebhook(
+    secret: string,
+    header: string | null | undefined,
+    rawBody: string,
+    o: { toleranceSeconds?: number; nowMs?: number } = {},
+): { tenant: string; events: unknown[] } {
+    const parts = new Map<string, string[]>();
+    for (const item of (header ?? "").split(",")) {
+        const [k = "", v = ""] = item.trim().split("=", 2);
+        parts.set(k, [...(parts.get(k) ?? []), v]);
+    }
+    const t = Number(parts.get("t")?.[0]);
+    if (!Number.isSafeInteger(t))
+        throw new AuditKeepError(401, "no valid auditkeep-signature header");
+    const age = Math.abs(Math.floor((o.nowMs ?? Date.now()) / 1000) - t);
+    if (age > (o.toleranceSeconds ?? 300))
+        throw new AuditKeepError(401, "the webhook signature is too old");
+    const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest();
+    const ok = (parts.get("v1") ?? []).some((hex) => {
+        const given = Buffer.from(/^[0-9a-f]{64}$/.test(hex) ? hex : "", "hex");
+        return given.length === expected.length && timingSafeEqual(given, expected);
+    });
+    if (!ok) throw new AuditKeepError(401, "the webhook signature does not match");
+    return JSON.parse(rawBody) as { tenant: string; events: unknown[] };
+}
