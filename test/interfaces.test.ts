@@ -4,11 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { AuditKeep, AuditKeepError, mintViewerToken } from "../sdk/typescript/auditkeep.ts";
+import {
+    AuditKeep,
+    AuditKeepError,
+    mintViewerToken,
+    verifyWebhook,
+} from "../sdk/typescript/auditkeep.ts";
 import { restore } from "../src/backup.ts";
 import { main } from "../src/cli.ts";
 import { HttpClient, LocalClient, safeSegment } from "../src/client.ts";
 import { ConfigError, loadConfig } from "../src/config.ts";
+import { deliverStreams } from "../src/core/delivery.ts";
 import { Db } from "../src/db.ts";
 import { McpServer, serveStdio, TOOLS } from "../src/mcp.ts";
 import { buildOpenApi } from "../src/openapi.ts";
@@ -18,6 +24,7 @@ import {
     type Answer,
     BASE,
     event,
+    fakeNet,
     HOOK_SECRET,
     KEY,
     SIGNING,
@@ -404,6 +411,67 @@ describe("backups", () => {
 });
 
 describe("SDKs", () => {
+    const python = spawnSync("python3", ["--version"]).status === 0;
+
+    it("verify a real webhook delivery, and refuse tampered, stale or foreign ones", async () => {
+        const f = fakeNet({ "hooks.example.com": ["93.184.215.14"] });
+        const w = world({ net: f.net });
+        await w.ok("createTenant", { id: "acme" });
+        await w.ok("createStream", {
+            tenant: "acme",
+            name: "hook",
+            type: "webhook",
+            config: { url: "https://hooks.example.com/audit", secret: HOOK_SECRET },
+        });
+        await w.record("acme", [event(1)]);
+        await deliverStreams(w.app.ctx);
+        const { headers, body } = (f.sent[0] as (typeof f.sent)[number]).req;
+        const header = headers["auditkeep-signature"] as string;
+        const at = { nowMs: w.now.ms };
+        const payload = verifyWebhook(HOOK_SECRET, header, body, at);
+        expect(payload.tenant).toBe("acme");
+        expect(payload.events).toHaveLength(1);
+        const refused = (fn: () => unknown, message: RegExp) => expect(fn).toThrow(message);
+        refused(
+            () => verifyWebhook(HOOK_SECRET, header, body.replace('"acme"', '"globex"'), at),
+            /does not match/,
+        );
+        refused(() => verifyWebhook(`${HOOK_SECRET}x`, header, body, at), /does not match/);
+        refused(
+            () => verifyWebhook(HOOK_SECRET, header, body, { nowMs: w.now.ms + 301_000 }),
+            /too old/,
+        );
+        for (const bad of [
+            undefined,
+            "",
+            "t=abc,v1=00",
+            header.replace(/v1=\w+/, "v1=zz"),
+            header.split(",")[1],
+        ])
+            refused(() => verifyWebhook(HOOK_SECRET, bad, body, at), /signature/);
+        if (python) {
+            const run = spawnSync(
+                "python3",
+                [
+                    "-B",
+                    "-c",
+                    "import sys; from auditkeep import verify_webhook; " +
+                        "print(verify_webhook(sys.argv[1], sys.argv[2], sys.argv[3].encode(), now=int(sys.argv[4]))['tenant'])",
+                    HOOK_SECRET,
+                    header,
+                    body,
+                    String(Math.floor(w.now.ms / 1000)),
+                ],
+                {
+                    cwd: new URL("../sdk/python/", import.meta.url).pathname,
+                    encoding: "utf8",
+                    env: { PATH: process.env.PATH ?? "" },
+                },
+            );
+            expect(run.stdout.trim(), run.stderr).toBe("acme");
+        }
+    });
+
     it("the TypeScript SDK records and searches, and refuses unsafe tenant IDs", async () => {
         const w = world();
         await w.ok("createTenant", { id: "acme" });
@@ -430,7 +498,6 @@ describe("SDKs", () => {
         });
     });
 
-    const python = spawnSync("python3", ["--version"]).status === 0;
     it.skipIf(!python)(
         "the Python SDK passes its tests and mints tokens the server accepts",
         () => {

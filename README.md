@@ -4,7 +4,7 @@
 
 Your app records who did what (an actor, an action, a target, when, from which IP address) through a small HTTP API. auditkeep keeps each customer's events in their own tamper-evident hash chain, shows them in a viewer you embed in your settings page, exports them as CSV or JSON, and streams them to the customer's webhook, S3 bucket, Splunk or Datadog. One process, one SQLite file.
 
-> **Early development.** Everything below is built and covered by tests (96 of them, including the security-sensitive parts: tenant isolation, viewer tokens, hash-chain verification, SSRF protection, encrypted credentials, deletion and restore). auditkeep has not yet run in production, its streams have only been tested against fake receivers (not a real Splunk, Datadog or S3 bucket), and its Docker image has not been built and run outside development. Treat it as a candidate to evaluate, not yet as your system of record.
+> **Early development.** Everything below is built and covered by tests (97 of them, including the security-sensitive parts: tenant isolation, viewer tokens, hash-chain verification, SSRF protection, encrypted credentials, deletion and restore). auditkeep has not yet run in production, its streams have only been tested against fake receivers (not a real Splunk, Datadog or S3 bucket), and its Docker image has not been built and run outside development. Treat it as a candidate to evaluate, not yet as your system of record.
 
 ## Why
 
@@ -75,7 +75,7 @@ await audit.record(org.id, {
 });
 ```
 
-The Python file (`sdk/python/auditkeep.py`, standard library only) has the same `record`, `search` and `mint_viewer_token`. Both refuse tenant IDs that are not a single URL path segment.
+The Python file (`sdk/python/auditkeep.py`, standard library only) has the same `record`, `search`, `mint_viewer_token` and `verify_webhook`. Both refuse tenant IDs that are not a single URL path segment.
 
 **Schemas.** Set one per action to make sure your code sends what your customers expect: `PUT /api/v1/schemas/invoice.paid` with `{"schema": {"target": "required", "metadata": {"amount": "integer", "currency": "string", "note": "string?"}, "additionalMetadata": false}}`. Types are string, number, integer, boolean, object, array and any; `?` makes a field optional. With `AUDITKEEP_STRICT_ACTIONS=1`, actions without a schema are refused.
 
@@ -119,7 +119,17 @@ auditkeep create-stream --tenant acme --name "Acme Splunk" --type splunk --yes \
 | `splunk` | `url` (the full HEC endpoint), `token`, optional `index`, `sourcetype` | HEC events with `time`, `source: auditkeep` and the event |
 | `datadog` | `site` (such as `datadoghq.com` or `datadoghq.eu`), `apiKey`, optional `service`, `tags` | Log entries with `ddsource: auditkeep`, tags for the tenant and action, and the event as an attribute |
 
-To check a webhook: compute HMAC-SHA256 with the secret over `<t>.<raw body>`, compare it in constant time with `v1`, and refuse old `t` values.
+To check a webhook, use `verifyWebhook` from the TypeScript SDK or `verify_webhook` from the Python one, with the raw body as received (before parsing it as JSON):
+
+```ts
+app.post("/audit-hook", express.text({ type: "application/json" }), (req, res) => {
+    const { tenant, events } = verifyWebhook(process.env.AUDIT_HOOK_SECRET!, req.get("auditkeep-signature"), req.body);
+    // Store or forward the events; drop any whose id you already have.
+    res.sendStatus(204);
+});
+```
+
+Both throw unless the signature matches (compared in constant time) and is at most five minutes old, so a recorded delivery can't be replayed. In any other language: compute HMAC-SHA256 with the secret over `<t>.<raw body>`, compare it in constant time with `v1`, and refuse old `t` values.
 
 **Credentials.** The webhook secret, the S3 secret key, the Splunk token and the Datadog API key are encrypted before they are stored (AES-256-GCM, a fresh nonce for each value, with `AUDITKEEP_SECRETS_KEY`), and each one opens only for its own tenant, type and destination. Nothing returns them: the API, CLI, MCP server and admin pages show a hint such as `…7f3a`. Without the key no stream can be added, changed or delivered, and the server refuses to start while streams are configured; with the wrong key it refuses too, and says so.
 
