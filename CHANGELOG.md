@@ -4,6 +4,8 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0]
+
 ### Added
 
 - Retry every dead letter of a stream at once, from the API (`retryAllDeadLetters`), the CLI or a "Retry all" button on the stream's admin page. Delivery runs then work through them up to 10 at a time.

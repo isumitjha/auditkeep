@@ -1,6 +1,6 @@
 {
     "name": "auditkeep",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": true,
     "description": "Give your enterprise customers the audit log they ask for: searchable, exportable and streamed to their SIEM, from your own server",
     "license": "AGPL-3.0-only",
