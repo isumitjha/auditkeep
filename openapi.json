@@ -368,6 +368,16 @@
                         }
                     },
                     {
+                        "name": "metadata",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only events whose metadata field has this value, written key=value (a.b=value for a nested field)",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 330
+                        }
+                    },
+                    {
                         "name": "before",
                         "in": "query",
                         "required": false,
@@ -654,6 +664,16 @@
                         "schema": {
                             "type": "string",
                             "maxLength": 40
+                        }
+                    },
+                    {
+                        "name": "metadata",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only events whose metadata field has this value, written key=value (a.b=value for a nested field)",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 330
                         }
                     }
                 ],

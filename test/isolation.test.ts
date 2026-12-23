@@ -229,6 +229,15 @@ describe("viewer tokens", () => {
         expect((await w.http("GET", `/viewer/events/${globexEvent}?token=${token}`)).status).toBe(
             404,
         );
+        const filtered = await (
+            await w.http("GET", `/viewer?token=${token}&metadata=owner%3Dacme-only`)
+        ).text();
+        expect(filtered).toContain("User 1");
+        expect(filtered).toContain('name="metadata"');
+        const none = await (
+            await w.http("GET", `/viewer?token=${token}&metadata=owner%3Dglobex-only`)
+        ).text();
+        expect(none).toContain("No events match.");
         const csv = await (await w.http("GET", `/viewer/export?token=${token}&format=csv`)).text();
         expect(csv).toContain("user_1");
         expect(csv).not.toContain("user_2");

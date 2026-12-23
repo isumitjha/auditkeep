@@ -188,6 +188,44 @@ describe("recording events", () => {
         ).toBe(400);
     });
 
+    it("searches by a metadata field, nested or not, as text, number or boolean", async () => {
+        const w = world();
+        await w.ok("createTenant", { id: "acme" });
+        await w.record("acme", [
+            event(1, {
+                metadata: { plan: "pro", seats: 5, trial: true, billing: { tier: "gold" } },
+            }),
+            event(2, { metadata: { plan: "free", seats: 50, note: 'say "hi"', "with-dash": "x" } }),
+            event(3, { metadata: {} }),
+        ]);
+        const seqs = async (metadata: string, extra: Record<string, unknown> = {}) =>
+            (await w.ok("searchEvents", { tenant: "acme", metadata, ...extra })).events.map(
+                (e: { seq: number }) => e.seq,
+            );
+        expect(await seqs("plan=pro")).toEqual([1]);
+        expect(await seqs("plan=Pro")).toEqual([]);
+        expect(await seqs("seats=5")).toEqual([1]);
+        expect(await seqs("seats=50")).toEqual([2]);
+        expect(await seqs("trial=true")).toEqual([1]);
+        expect(await seqs("billing.tier=gold")).toEqual([1]);
+        expect(await seqs('note=say "hi"')).toEqual([2]);
+        expect(await seqs("with-dash=x")).toEqual([2]);
+        expect(await seqs("plan=pro", { actor: "user_2" })).toEqual([]);
+        expect(await seqs("missing=")).toEqual([]);
+        for (const bad of ["plan", "=pro", 'pl"an=pro', "a..b=1", "$.x=1", "plan pro=1"]) {
+            const r = await w.call(OPERATOR, "searchEvents", { tenant: "acme", metadata: bad });
+            expect(r.status, bad).toBe(400);
+            expect(r.data.error).toMatch(/metadata must be key=value/);
+        }
+        const csv = await w.app.api.call(OPERATOR, "local", "exportEvents", {
+            tenant: "acme",
+            metadata: "plan=free",
+        });
+        const lines = [...(csv.file?.chunks ?? [])].join("").trim().split("\r\n");
+        expect(lines).toHaveLength(2);
+        expect(lines[1]).toContain("user_2");
+    });
+
     it("keeps events append-only in the database itself", async () => {
         const w = world();
         await w.ok("createTenant", { id: "acme" });

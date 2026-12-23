@@ -356,14 +356,21 @@ export function viewerPage(
     data: EventPage | null,
     error: string | null,
 ): string {
-    const filters = { actor: q.actor, action: q.action, target: q.target, from: q.from, to: q.to };
+    const filters = {
+        actor: q.actor,
+        action: q.action,
+        target: q.target,
+        from: q.from,
+        to: q.to,
+        metadata: q.metadata,
+    };
     const field = (name: keyof typeof filters, label: string, hint: string, type = "text") =>
         html`<div><label for="${name}">${label} <span class="hint">${hint}</span></label><input id="${name}" name="${name}" type="${type}" value="${String(filters[name] ?? "")}"></div>`;
     return viewerShell(
         view,
         "Audit log",
         html`<form method="get" action="/viewer" class="filters"><input type="hidden" name="token" value="${view.token}">
-        <div class="grid">${field("actor", "Actor", "ID")}${field("action", "Action", "or prefix, such as user.*")}${field("target", "Target", "ID")}${field("from", "From", "date, UTC", "date")}${field("to", "To", "date, UTC", "date")}</div>
+        <div class="grid">${field("actor", "Actor", "ID")}${field("action", "Action", "or prefix, such as user.*")}${field("target", "Target", "ID")}${field("from", "From", "date, UTC", "date")}${field("to", "To", "date, UTC", "date")}${field("metadata", "Metadata", "key=value")}</div>
         <button type="submit">Search</button> <a href="${link("/viewer", { token: view.token })}">Clear</a></form>
         ${error ? html`<p class="error" role="alert">${error}</p>` : ""}
         ${

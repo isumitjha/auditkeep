@@ -397,7 +397,7 @@ export class Web {
             throw new PageError(404, "Not found", "This audit log does not exist.");
         v.principal = { kind: "viewer", tenant: tenant.id, scopes: claims.scopes, sub: claims.sub };
         const query: P = { tenant: tenant.id };
-        for (const k of ["actor", "action", "target", "from", "to", "before"]) {
+        for (const k of ["actor", "action", "target", "from", "to", "metadata", "before"]) {
             const value = v.url.searchParams.get(k);
             if (value !== null && value !== "") query[k] = value;
         }
