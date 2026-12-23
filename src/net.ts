@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 
@@ -212,8 +212,19 @@ export const pinnedLookup =
                 : cb(null, to.address, to.family),
         );
 
-/** node:http(s) with the connection pinned to the checked address. TLS still checks the name. */
-export const httpTransport: Transport = (req, to, timeoutMs) =>
+/** Opens a request's connection from its options, the pinned lookup included. */
+export type Connect = NonNullable<RequestOptions["createConnection"]>;
+
+/**
+ * node:http(s) with the connection pinned to the checked address. TLS still checks the name.
+ * `connect` replaces node's own connection, so tests can run it without a network.
+ */
+export const httpTransport = (
+    req: OutRequest,
+    to: Address,
+    timeoutMs: number,
+    connect?: Connect,
+): Promise<OutResponse> =>
     new Promise((resolve, reject) => {
         const send = req.url.protocol === "https:" ? httpsRequest : httpRequest;
         let r: ReturnType<typeof send>;
@@ -226,7 +237,7 @@ export const httpTransport: Transport = (req, to, timeoutMs) =>
                         ...req.headers,
                         "content-length": String(Buffer.byteLength(req.body)),
                     },
-                    agent: false,
+                    ...(connect === undefined ? { agent: false } : { createConnection: connect }),
                     lookup: pinnedLookup(to) as never,
                 },
                 (res) => {
