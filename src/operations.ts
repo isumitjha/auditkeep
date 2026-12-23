@@ -85,6 +85,12 @@ const FILTERS = [
     q("to", "string", "Through this date (YYYY-MM-DD, UTC), or before this ISO 8601 time", {
         max: 40,
     }),
+    q(
+        "metadata",
+        "string",
+        "Only events whose metadata field has this value, written key=value (a.b=value for a nested field)",
+        { max: 330 },
+    ),
 ];
 const EMAIL = br("email", "string", "Email address (the sign-in name)", { max: 254 });
 

@@ -4,7 +4,7 @@
 
 Your app records who did what (an actor, an action, a target, when, from which IP address) through a small HTTP API. auditkeep keeps each customer's events in their own tamper-evident hash chain, shows them in a viewer you embed in your settings page, exports them as CSV or JSON, and streams them to the customer's webhook, S3 bucket, Splunk or Datadog. One process, one SQLite file.
 
-> **Early development.** Everything below is built and covered by tests (97 of them, including the security-sensitive parts: tenant isolation, viewer tokens, hash-chain verification, SSRF protection, encrypted credentials, deletion and restore). auditkeep has not yet run in production, its streams have only been tested against fake receivers (not a real Splunk, Datadog or S3 bucket), and its Docker image has not been built and run outside development. Treat it as a candidate to evaluate, not yet as your system of record.
+> **Early development.** Everything below is built and covered by tests (98 of them, including the security-sensitive parts: tenant isolation, viewer tokens, hash-chain verification, SSRF protection, encrypted credentials, deletion and restore). auditkeep has not yet run in production, its streams have only been tested against fake receivers (not a real Splunk, Datadog or S3 bucket), and its Docker image has not been built and run outside development. Treat it as a candidate to evaluate, not yet as your system of record.
 
 ## Why
 
@@ -14,7 +14,7 @@ Enterprise buyers ask for an audit log their admins can search, export and send 
 
 - **Recording events.** `POST /api/v1/tenants/{tenant}/events` with up to 100 events, stored whole or not at all. Idempotency keys, size limits, optional schemas per action. Small TypeScript and Python files in [`sdk/`](sdk/) to copy into your app.
 - **Tamper-evident storage.** Each tenant (one of your customers) has its own SHA-256 hash chain, and the server signs the chain's head with Ed25519 every hour. Anyone with the public key can check an export offline with `auditkeep verify`. [What that proves, and what it doesn't](#what-the-integrity-guarantees-mean).
-- **An embeddable viewer.** Your app mints a short-lived token and puts the viewer in an iframe. Customers search by actor, action, target and date, open any event, and download CSV, JSON lines or a verification bundle. No JavaScript, no third-party scripts, styles or fonts; light and dark; works on a phone.
+- **An embeddable viewer.** Your app mints a short-lived token and puts the viewer in an iframe. Customers search by actor, action, target, date and metadata field, open any event, and download CSV, JSON lines or a verification bundle. No JavaScript, no third-party scripts, styles or fonts; light and dark; works on a phone.
 - **Streams to their systems.** An HTTPS webhook (HMAC-signed), an S3-compatible bucket (one JSON-lines file per hour), Splunk HEC and Datadog logs, configured per tenant, delivered at least once with retries, backoff and dead letters. Delivery state is in the API and on the admin pages.
 - **Retention and legal hold.** Per tenant. Deleting old events leaves a signed tombstone, so what remains still verifies. Deleting a tenant removes its events from the database file, not just from view.
 - **API first.** Everything is in [`openapi.json`](openapi.json). The admin pages, the `auditkeep` CLI and a read-only MCP server use the same operations. Every change can run as a dry run.
@@ -60,7 +60,11 @@ An event:
 | `metadata` | no | Any JSON object up to 16 KB and 8 levels deep |
 | `idempotency_key` | no | Sending the same event with the same key again records it once; a different event with a used key is refused (409) |
 
-Unknown fields are refused, so a typo doesn't silently drop data. With the TypeScript SDK:
+Unknown fields are refused, so a typo doesn't silently drop data.
+
+**Searching.** `GET /api/v1/tenants/{tenant}/events` (and the viewer, and the CSV and JSON lines exports) filters by `actor`, `action` (or a prefix such as `user.*`), `target`, `from` and `to`, and by one metadata field: `metadata=plan=pro`, or `metadata=billing.tier=gold` for a nested one. Strings match exactly; numbers, `true`, `false` and `null` match as JSON writes them (`seats=5`). The metadata filter is not indexed, so on a large log combine it with a date range.
+
+With the TypeScript SDK:
 
 ```ts
 import { AuditKeep } from "./auditkeep.ts"; // copied from sdk/typescript/
@@ -209,7 +213,7 @@ Every secret can also come from a file: `AUDITKEEP_SIGNING_KEY_FILE`, `AUDITKEEP
 
 - Importing history from another audit log service.
 - Postgres, or more than one server process per database.
-- Several targets per event (one for now), and search inside metadata.
+- Several targets per event (one for now), and an index for metadata search.
 - A web component instead of an iframe, and per-tenant branding of the viewer.
 - Rotating `AUDITKEEP_SECRETS_KEY`: for now each stream's credential has to be sent again under the new key.
 - Rotating the signing key: the server signs only chains that link to a checkpoint signed with its current key, so a new key refuses to sign tenants that already have events. Customers would also need the old public key for old checkpoints, and nothing records which key was current when.

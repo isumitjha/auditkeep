@@ -39,6 +39,8 @@ export interface SearchFilters {
     target?: string;
     from?: string;
     to?: string;
+    /** One metadata field and its value: "plan=pro", or "billing.tier=gold" for a nested one. */
+    metadata?: string;
     before?: number;
     limit?: number;
 }

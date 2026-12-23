@@ -264,6 +264,26 @@ export interface Filters {
     target?: string;
     from?: number;
     to?: number;
+    /** A JSON path into the event, and the value it must have, as text. */
+    metadata?: { path: string; value: string };
+}
+
+const METADATA_FILTER = /^([A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}){0,7})=(.{0,256})$/s;
+
+/** "plan=pro" or "billing.tier=gold": a field of the metadata (nested with dots) and a value. */
+function metadataFilter(value: unknown): Filters["metadata"] {
+    if (value === undefined) return undefined;
+    const m = METADATA_FILTER.exec(String(value));
+    if (m === null)
+        throw badRequest(
+            "metadata must be key=value, with a key of letters, digits, _ and - (dots for nested fields)",
+        );
+    // The key's characters can't close the quotes, so the path is safe to hand to SQLite.
+    const path = `$.metadata${(m[1] as string)
+        .split(".")
+        .map((k) => `."${k}"`)
+        .join("")}`;
+    return { path, value: m[2] as string };
 }
 
 /** A date (the whole day, UTC) or an ISO time. `end` makes a date mean the end of that day. */
@@ -289,6 +309,8 @@ export function filtersOf(p: P): Filters {
     const to = timeParam(p.to, "to", true);
     if (from !== undefined) f.from = from;
     if (to !== undefined) f.to = to;
+    const metadata = metadataFilter(p.metadata);
+    if (metadata !== undefined) f.metadata = metadata;
     return f;
 }
 
@@ -324,6 +346,15 @@ function where(
     if (f.to !== undefined) {
         parts.push("occurred_at < $to");
         params.to = f.to;
+    }
+    if (f.metadata !== undefined) {
+        // Strings compare by their text, numbers, booleans and null by how JSON writes them
+        // (seats=5, trial=true). Not indexed: it reads each event the other filters leave.
+        parts.push(
+            "(CASE json_type(body, $mpath) WHEN 'text' THEN body ->> $mpath ELSE body -> $mpath END) = $mvalue",
+        );
+        params.mpath = f.metadata.path;
+        params.mvalue = f.metadata.value;
     }
     return { sql: parts.join(" AND "), params };
 }
