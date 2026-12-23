@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { csvCell } from "../src/text.ts";
 import { mintViewerToken } from "../src/viewer-token.ts";
-import { type Answer, BASE, totpNow, VIEWER_SECRET, type World, world } from "./helpers.ts";
+import {
+    type Answer,
+    BASE,
+    HOOK_SECRET,
+    totpNow,
+    VIEWER_SECRET,
+    type World,
+    world,
+} from "./helpers.ts";
 
 const XSS = `<script>alert(1)</script><img src=x onerror=alert(2)>"'`;
 
@@ -253,6 +261,38 @@ describe("admin sign-in and pages", () => {
         expect(attempt("203.0.113.201", password, totpNow(totpSecret, w.now.ms))).toBe(429);
         w.now.ms += 15 * 60_000;
         expect(attempt("203.0.113.202", password, totpNow(totpSecret, w.now.ms))).toBe(200);
+    });
+
+    it("retries every dead letter of a stream from its page", async () => {
+        const w = world();
+        const { b } = await signedIn(w);
+        await w.ok("createTenant", { id: "acme" });
+        const { stream } = await w.ok("createStream", {
+            tenant: "acme",
+            name: "hook",
+            type: "webhook",
+            config: { secret: HOOK_SECRET, url: "https://hooks.example.com/audit" },
+        });
+        const page = `/admin/tenants/acme/streams/${stream.id}`;
+        await b.request(page);
+        expect(b.lastHtml).not.toContain("/admin/do/retryAllDeadLetters");
+        for (const seq of [1, 2])
+            w.app.db.run(
+                "INSERT INTO dead_letters (stream_id, from_seq, to_seq, error, status, created_at, updated_at) VALUES ($s, $seq, $seq, 'down', 'dead', 0, 0)",
+                { s: stream.id, seq },
+            );
+        await b.request(page);
+        expect(b.lastHtml).toContain('action="/admin/do/retryAllDeadLetters"');
+        const res = await b.post("/admin/do/retryAllDeadLetters", {
+            _csrf: b.csrf(),
+            back: page,
+            tenant: "acme",
+            stream: String(stream.id),
+        });
+        expect(res.status).toBe(303);
+        const dead = (await w.ok("listDeadLetters", { tenant: "acme", stream: stream.id }))
+            .deadLetters;
+        expect(dead.map((d: { status: string }) => d.status)).toEqual(["retrying", "retrying"]);
     });
 
     it("manages tenants and keys through forms, showing a new key's secret once", async () => {

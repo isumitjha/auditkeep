@@ -88,7 +88,7 @@ describe("tenant isolation", () => {
         const id = created.stream.id;
         expect((await w.call(acme.who, "listStreams", { tenant: "globex" })).status).toBe(404);
         expect((await w.ok("listStreams", { tenant: "acme" }, acme.who)).streams).toEqual([]);
-        for (const op of ["getStream", "deleteStream", "listDeadLetters"])
+        for (const op of ["getStream", "deleteStream", "listDeadLetters", "retryAllDeadLetters"])
             expect((await w.call(acme.who, op, { tenant: "acme", stream: id })).status, op).toBe(
                 404,
             );

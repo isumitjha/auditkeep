@@ -6,6 +6,7 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 ### Added
 
+- Retry every dead letter of a stream at once, from the API (`retryAllDeadLetters`), the CLI or a "Retry all" button on the stream's admin page. Delivery runs then work through them up to 10 at a time.
 - Search by one metadata field, such as `metadata=plan=pro` or `metadata=billing.tier=gold`, in the API, the viewer, the CSV and JSON lines exports and the MCP server.
 - `verifyWebhook` in the TypeScript SDK and `verify_webhook` in the Python SDK check a webhook delivery's `auditkeep-signature` header against the raw body in constant time, refuse signatures older than five minutes, and return the payload.
 
