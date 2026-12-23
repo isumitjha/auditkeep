@@ -276,6 +276,7 @@ export function streamPage(c: Chrome, s: StreamJson, dead: DeadLetterList["deadL
         <dt>Settings</dt><dd><pre>${JSON.stringify(s.config, null, 2)}</pre></dd></dl>
         ${opForm(c, "updateStream", back, html`${ids}<input type="hidden" name="enabled" value="${s.enabled ? "false" : "true"}">`, s.enabled ? "Disable" : "Enable")}
         <h2>Dead letters</h2>
+        ${dead.some((d) => d.status === "dead") ? opForm(c, "retryAllDeadLetters", back, ids, "Retry all") : ""}
         ${
             dead.length === 0
                 ? html`<p class="muted">None.</p>`

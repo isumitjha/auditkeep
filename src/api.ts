@@ -32,6 +32,7 @@ import {
     getStream,
     listDeadLetters,
     listStreams,
+    retryAllDeadLetters,
     retryDeadLetter,
     updateStream,
 } from "./core/streams.ts";
@@ -113,6 +114,7 @@ const HANDLERS: Record<Exclude<OpName, "health" | "exportEvents" | "exportBundle
     deleteStream,
     listDeadLetters: (ctx, _who, p) => listDeadLetters(ctx, p),
     retryDeadLetter,
+    retryAllDeadLetters,
     listTenants: (ctx) => listTenants(ctx),
     createTenant,
     getTenant: (ctx, _who, p) => getTenant(ctx, p),

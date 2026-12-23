@@ -454,6 +454,18 @@ export function listDeadLetters(ctx: Ctx, p: P) {
     };
 }
 
+/** Queues every dead-lettered range of a stream; each run retries up to 10 of them. */
+export function retryAllDeadLetters(ctx: Ctx, who: Principal, p: P) {
+    const tenant = requireTenant(ctx, String(p.tenant)).id;
+    const s = requireStream(ctx, tenant, p.stream);
+    const queued = ctx.db.run(
+        "UPDATE dead_letters SET status = 'retrying', updated_at = $now WHERE stream_id = $s AND status = 'dead'",
+        { s: s.id, now: ctx.now() },
+    ).changes;
+    activity(ctx, actor(who), "stream.retry_all", `${tenant}/stream:${s.id}`, { queued });
+    return { queued };
+}
+
 /** Queues a dead-lettered range for one more delivery on the next run. */
 export function retryDeadLetter(ctx: Ctx, who: Principal, p: P) {
     const tenant = requireTenant(ctx, String(p.tenant)).id;

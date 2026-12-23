@@ -661,6 +661,33 @@ describe("dead letters and overlapping runs", () => {
         expect(statuses(w).every((s) => s === "delivered")).toBe(true);
     });
 
+    it("queues every dead letter of a stream at once, and runs work through them in turn", async () => {
+        const { w, f } = await queuedRetries(MAX_RETRIES_PER_RUN + 2);
+        w.app.db.run("UPDATE dead_letters SET status = 'dead'");
+        const stream = w.app.db.get<{ id: number }>("SELECT id FROM streams")?.id;
+        // A delivered one stays delivered.
+        w.app.db.run("UPDATE dead_letters SET status = 'delivered' WHERE from_seq = 1");
+        const queued = await w.ok("retryAllDeadLetters", { tenant: "acme", stream });
+        expect(queued).toEqual({ queued: MAX_RETRIES_PER_RUN + 1 });
+        expect(statuses(w)).toEqual([
+            "delivered",
+            ...Array(MAX_RETRIES_PER_RUN + 1).fill("retrying"),
+        ]);
+        expect((await w.ok("retryAllDeadLetters", { tenant: "acme", stream })).queued).toBe(0);
+        const reader = await w.key("acme", "events:read");
+        expect(
+            (await w.call(reader.who, "retryAllDeadLetters", { tenant: "acme", stream })).status,
+        ).toBe(403);
+        await deliverStreams(w.app.ctx);
+        expect(f.sent).toHaveLength(MAX_RETRIES_PER_RUN);
+        await deliverStreams(w.app.ctx);
+        expect(statuses(w).every((s) => s === "delivered")).toBe(true);
+        const log = (await w.ok("listActivity")).activity;
+        expect(log.find((a: { action: string }) => a.action === "stream.retry_all")).toMatchObject({
+            subject: `acme/stream:${stream}`,
+        });
+    });
+
     it("stops retrying when the tenant's time is up", async () => {
         let clock = Date.now();
         vi.spyOn(Date, "now").mockImplementation(() => clock);

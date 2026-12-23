@@ -300,6 +300,15 @@ export const OPERATIONS = [
         [TENANT, STREAM, p("deadLetter", "integer", "Dead letter ID", { min: 1 })],
         "Queued",
     ),
+    op(
+        "retryAllDeadLetters",
+        "POST",
+        `${T}/streams/{stream}/dead-letters/retry`,
+        "Deliver every dead-lettered range of a stream once more, up to 10 per delivery run",
+        "streams:manage",
+        [TENANT, STREAM],
+        "Queued",
+    ),
     op("listTenants", "GET", "/api/v1/tenants", "Every tenant", "admin", [], "TenantList"),
     op(
         "createTenant",
